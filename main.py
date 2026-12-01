@@ -12,6 +12,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 
 import claude_client
 import conversation
+import channel_settings
 import instrumentation
 import security
 import pipou_sync
@@ -155,8 +156,9 @@ async def send_operator(req: SendRequest, request: Request):
 
     # 3. Envia via Twilio
     try:
+        channel_number = channel_settings.get_settings().get('whatsapp_number')
         get_twilio().messages.create(
-            from_=TWILIO_FROM,
+            from_=f'whatsapp:{channel_number}' if channel_number else TWILIO_FROM,
             to=wa_to,
             body=req.message,
         )
@@ -229,27 +231,40 @@ async def webhook(request: Request):
     security.validate_twilio(request, form)
     telefone: str = form.get("From", "")
     body: str = form.get("Body", "").strip()
+    # A document can arrive without a caption. Keep it in the RH conversation.
+    try:
+        media_count = min(max(int(form.get('NumMedia', '0')), 0), 10)
+    except (ValueError, TypeError):
+        media_count = 0
+    attachments = [{'index': i, 'content_type': str(form.get(f'MediaContentType{i}', 'application/octet-stream'))} for i in range(media_count)]
+    message_sid = form.get('MessageSid')
 
     log.info("Mensagem de %s: %s", telefone, body[:80])
 
-    if not telefone or not body:
+    if not telefone or (not body and not attachments):
         resp = MessagingResponse()
         
         return Response(content=str(resp), media_type="application/xml")
 
     if not security.claim_message(db.get_client(), AGENT_NAME, form):
         return Response(content=str(MessagingResponse()), media_type="application/xml")
+    body = body or '[Anexo recebido]'
     if security.is_assumed(db.get_client(), AGENT_NAME, telefone):
-        conversation.append_message(telefone, "user", body)
+        conversation.append_message(telefone, "user", body, attachments=attachments, message_sid=message_sid)
         return Response(content=str(MessagingResponse()), media_type="application/xml")
 
     history = conversation.get_history(telefone)
 
     t0 = time.perf_counter()
-    response_text, usage = claude_client.process_message(telefone, history, body)
+    if body == '[Anexo recebido]':
+        recent_topic = next((m.get('content', '') for m in reversed(history[-6:]) if m.get('role') == 'user' and isinstance(m.get('content'), str) and channel_settings.is_recruitment(m['content'])), '')
+        response_text = channel_settings.recruitment_reply(recent_topic) or 'Recebi o anexo. Se for currículo ou assunto de recrutamento, me avise para eu indicar o contato da Maya. Para outro assunto de RH, diga como posso ajudar.'
+        usage = {"input_tokens": 0, "output_tokens": 0}
+    else:
+        response_text, usage = claude_client.process_message(telefone, history, body)
     latency_ms = (time.perf_counter() - t0) * 1000
 
-    conversation.append_message(telefone, "user", body)
+    conversation.append_message(telefone, "user", body, attachments=attachments, message_sid=message_sid)
     conversation.append_message(telefone, "assistant", response_text)
 
     intencao = instrumentation.detectar_intencao(body)
