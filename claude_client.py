@@ -3,6 +3,7 @@ import os
 import anthropic
 from tools import THEO_TOOLS
 import supabase_client as db
+import channel_settings
 
 MODEL = "claude-sonnet-4-6"
 MAX_TOOL_ITERATIONS = 8
@@ -76,14 +77,17 @@ def process_message(
 ) -> tuple[str, dict]:
     """Returns (reply_text, usage) where usage has input_tokens and output_tokens
     accumulated across all tool-loop iterations."""
-    messages = [{**m, "role": "assistant" if m.get("role") == "operator" else m.get("role")} for m in history if m.get("role") in ("user", "assistant", "operator")]
+    referral = channel_settings.recruitment_reply(user_text)
+    if referral:
+        return referral, {"input_tokens": 0, "output_tokens": 0}
+    messages = [{"content": m.get("content", ""), "role": "assistant" if m.get("role") == "operator" else m.get("role")} for m in history if m.get("role") in ("user", "assistant", "operator")]
     messages.append({"role": "user", "content": user_text})
 
     total_input = 0
     total_output = 0
     response = None
 
-    system_text = SYSTEM_PROMPT
+    system_text = SYSTEM_PROMPT + channel_settings.prompt_context()
     # Injeta telefone da sessão WhatsApp para que Claude saiba o que passar a identificar_colaborador
     if telefone and not telefone.startswith("web:"):
         system_text = system_text + f"\n\nTELEFONE DA SESSÃO ATUAL (WhatsApp): {telefone}"

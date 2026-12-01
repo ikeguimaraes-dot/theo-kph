@@ -41,7 +41,7 @@ def get_history(telefone: str) -> list[dict]:
     return list(row["messages"] or [])
 
 
-def append_message(telefone: str, role: str, content) -> None:
+def append_message(telefone: str, role: str, content, *, attachments=None, message_sid=None) -> None:
     phone = _clean_phone(telefone)
     sb = get_client()
 
@@ -56,7 +56,12 @@ def append_message(telefone: str, role: str, content) -> None:
     )
     messages = list(response.data[0]["messages"] or []) if response.data else []
 
-    messages.append({"role": role, "content": content})
+    message = {"role": role, "content": content}
+    if attachments:
+        message['attachments'] = attachments
+    if message_sid:
+        message['message_sid'] = message_sid
+    messages.append(message)
     if len(messages) > MAX_MESSAGES:
         messages = messages[-MAX_MESSAGES:]
 
