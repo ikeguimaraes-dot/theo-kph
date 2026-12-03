@@ -4,6 +4,7 @@ import anthropic
 from tools import THEO_TOOLS
 import supabase_client as db
 import channel_settings
+import service_policy
 
 MODEL = "claude-sonnet-4-6"
 MAX_TOOL_ITERATIONS = 8
@@ -80,6 +81,12 @@ def process_message(
     referral = channel_settings.recruitment_reply(user_text)
     if referral:
         return referral, {"input_tokens": 0, "output_tokens": 0}
+    config = channel_settings.get_settings()
+    policy_reply = service_policy.answer('theo', user_text, config)
+    if policy_reply:
+        return policy_reply, {"input_tokens": 0, "output_tokens": 0}
+    if service_policy.normalize(user_text).strip('!.?, ') in ('oi', 'ola', 'bom dia', 'boa tarde', 'boa noite'):
+        return 'Olá! Sou o Theo, assistente de RH do Grupo HOS. Como posso ajudar?', {"input_tokens": 0, "output_tokens": 0}
     messages = [{"content": m.get("content", ""), "role": "assistant" if m.get("role") == "operator" else m.get("role")} for m in history if m.get("role") in ("user", "assistant", "operator")]
     messages.append({"role": "user", "content": user_text})
 
