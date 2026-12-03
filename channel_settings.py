@@ -4,6 +4,7 @@ import re
 import time
 import unicodedata
 import supabase_client as db
+import service_policy
 
 log = logging.getLogger('theo.channels')
 _cached = None
@@ -50,7 +51,7 @@ def recruitment_reply(text):
 
 def prompt_context():
     settings = get_settings()
-    brands = settings.get('brands') or ['HOS', 'Meet & Eat', 'Madonna Cucina', 'Match Point', 'Pipokaê', 'Frêneze', 'Instituto Levvai']
+    brands = settings.get('brands') or service_policy.BRANDS
     context = '\n\nMARCAS ATENDIDAS (cadastro vigente): ' + ', '.join(brands) + '.'
     reply = recruitment_reply('recrutamento')
     if reply:
@@ -58,4 +59,4 @@ def prompt_context():
                     'encaminhe diretamente para o contato oficial abaixo, antes de pedir identificação de colaborador. '
                     'Não afirme que transferiu a conversa ou o arquivo; a pessoa deve abrir o link. '
                     'Dúvidas de admissão, salário, férias e documentos de quem já foi contratado continuam com Theo.\n' + reply)
-    return context
+    return context + service_policy.context("theo", settings)
